@@ -118,25 +118,141 @@ int TouchHandler::mapTouchY(int rawY) {
 }
 
 void TouchHandler::calibrate() {
-  if (!display) return;
-  
+  if (!display || !touchScreen) return;
+
+  Serial.println("Starting touch calibration...");
+
   display->fillScreen(ILI9341_BLACK);
   display->setTextColor(ILI9341_WHITE);
   display->setTextSize(2);
-  display->setCursor(50, 100);
+  display->setCursor(40, 100);
   display->println("CALIBRATION");
   display->setTextSize(1);
   display->setCursor(30, 130);
-  display->println("Touch corners and center");
-  display->setCursor(30, 150);
-  display->println("when prompted...");
-  
-  // Note: Full calibration implementation would require
-  // collecting touch points and calculating transformation matrix
-  // For now, using fixed calibration values
-  
+  display->println("Touch calibration points");
+  display->setCursor(30, 145);
+  display->println("when they appear...");
+
   delay(2000);
-  Serial.println("Touch calibration complete (using default values)");
+
+  // Calibration points (screen coordinates)
+  int calPoints[][2] = {
+    {30, 30},      // Top-left
+    {290, 30},     // Top-right
+    {290, 210},    // Bottom-right
+    {30, 210},     // Bottom-left
+    {160, 120}     // Center
+  };
+
+  int rawX[5], rawY[5];
+
+  // Collect touch points
+  for (int i = 0; i < 5; i++) {
+    display->fillScreen(ILI9341_BLACK);
+    display->setTextSize(1);
+    display->setCursor(80, 110);
+    display->print("Touch the target (");
+    display->print(i + 1);
+    display->print("/5)");
+
+    // Draw target crosshair
+    int cx = calPoints[i][0];
+    int cy = calPoints[i][1];
+    display->drawFastHLine(cx - 10, cy, 20, ILI9341_RED);
+    display->drawFastVLine(cx, cy - 10, 20, ILI9341_RED);
+    display->drawCircle(cx, cy, 5, ILI9341_RED);
+
+    // Wait for touch
+    TSPoint p;
+    do {
+      p = touchScreen->getPoint();
+      pinMode(XM, OUTPUT);
+      delay(50);
+    } while (p.z < 10 || p.z > 1000);
+
+    rawX[i] = p.x;
+    rawY[i] = p.y;
+
+    // Visual feedback
+    display->fillCircle(cx, cy, 8, ILI9341_GREEN);
+    delay(500);
+
+    // Wait for release
+    do {
+      p = touchScreen->getPoint();
+      pinMode(XM, OUTPUT);
+      delay(50);
+    } while (p.z > 10);
+
+    Serial.print("Point ");
+    Serial.print(i);
+    Serial.print(": Raw(");
+    Serial.print(rawX[i]);
+    Serial.print(",");
+    Serial.print(rawY[i]);
+    Serial.println(")");
+  }
+
+  // Calculate calibration values (simple min/max method)
+  // Note: This is a simplified calibration. For better accuracy,
+  // use a full affine transformation matrix
+  int minX = 9999, maxX = 0, minY = 9999, maxY = 0;
+
+  for (int i = 0; i < 4; i++) { // Use first 4 corner points
+    if (rawX[i] < minX) minX = rawX[i];
+    if (rawX[i] > maxX) maxX = rawX[i];
+    if (rawY[i] < minY) minY = rawY[i];
+    if (rawY[i] > maxY) maxY = rawY[i];
+  }
+
+  // Display results
+  display->fillScreen(ILI9341_BLACK);
+  display->setTextColor(ILI9341_GREEN);
+  display->setTextSize(2);
+  display->setCursor(60, 80);
+  display->println("CALIBRATED!");
+  display->setTextSize(1);
+  display->setCursor(40, 120);
+  display->print("X range: ");
+  display->print(minX);
+  display->print(" - ");
+  display->println(maxX);
+  display->setCursor(40, 135);
+  display->print("Y range: ");
+  display->print(minY);
+  display->print(" - ");
+  display->println(maxY);
+  display->setCursor(30, 160);
+  display->println("Update touchscreen.h with");
+  display->setCursor(30, 175);
+  display->println("these values:");
+  display->setTextColor(ILI9341_YELLOW);
+  display->setCursor(30, 195);
+  display->print("#define TS_MINX ");
+  display->println(minX);
+  display->setCursor(30, 205);
+  display->print("#define TS_MAXX ");
+  display->println(maxX);
+  display->setCursor(30, 215);
+  display->print("#define TS_MINY ");
+  display->println(minY);
+  display->setCursor(30, 225);
+  display->print("#define TS_MAXY ");
+  display->println(maxY);
+
+  Serial.println("\n=== CALIBRATION COMPLETE ===");
+  Serial.println("Add these values to touchscreen.h:");
+  Serial.print("#define TS_MINX ");
+  Serial.println(minX);
+  Serial.print("#define TS_MAXX ");
+  Serial.println(maxX);
+  Serial.print("#define TS_MINY ");
+  Serial.println(minY);
+  Serial.print("#define TS_MAXY ");
+  Serial.println(maxY);
+  Serial.println("============================\n");
+
+  delay(10000); // Show results for 10 seconds
 }
 
 bool TouchHandler::isValidTouch(TSPoint p) {
